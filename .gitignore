@@ -1,0 +1,14 @@
+__pycache__/
+*.py[cod]
+.venv/
+.env
+.env.*
+.codex/
+*.log
+*.jsonl
+models_cache.json
+reply.md
+*prompt*.txt
+queue_msg.txt
+codex_turn*/
+runs/
