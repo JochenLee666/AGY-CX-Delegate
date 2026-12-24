@@ -1,14 +1,17 @@
 ---
-name: codex-delegate
+name: agy-cx-delegate
+license: MIT
 description: >-
   Delegate coding, document analysis, architecture, or debugging work to local OpenAI Codex CLI on Windows while acting as the user's single entry/exit point. Use when the user asks to hand a task to Codex, start/resume a background Codex session (`codex exec` / `codex exec resume`), or steer an existing Codex Desktop/CLI conversation by Thread ID (`codex queue` + Win32 `ReadDirectoryChangesW` rollout watch).
 ---
 
-# Codex Delegate (Windows)
+# AGY-CX-Delegate
 
 Use local Codex CLI as an asynchronous worker while keeping full ownership of briefing, model/effort routing, quality review, and human-readable delivery to the user.
 
 All helper scripts live next to this file in `./scripts/` and require only Python 3 standard library (no third-party packages, no SQLite access, no edits to `~/.codex/config.toml`).
+
+Use only trusted CLI installations, workspaces and sessions the user has authorized. Keep credentials in each service's official client. Confirm the task data may be shared with the configured providers. Store prompts, logs and replies outside version control. Use the least permissions needed for the task.
 
 ## 1. Choose the Dispatch Mode
 
@@ -17,7 +20,7 @@ All helper scripts live next to this file in `./scripts/` and require only Pytho
 | User wants you to handle Codex end-to-end (no Thread ID given) | **Managed session** (`codex exec` / `exec resume`) | `./scripts/codex_worker.py` |
 | User provides an existing Codex Desktop/CLI **Thread ID** to preserve and steer in place | **Live relay** (`codex queue` + Win32 `ReadDirectoryChangesW`) | `./scripts/codex_queue_watch.py` |
 
-Run `./scripts/codex_worker.py probe` first if you need to inspect the auto-resolved `codex.exe` binary or currently available models in `~/.codex/models_cache.json`.
+Use `python ./scripts/codex_worker.py probe` to inspect the selected CLI and cached model names. Check that the selected CLI's `queue --help` actually lists `--thread` and `--message` before using relay mode. Older versions can return a successful exit code for general help.
 
 ## 2. Model & Reasoning Policy
 
@@ -34,22 +37,21 @@ Autonomously select model and reasoning effort per task via CLI overrides (`--mo
    ```powershell
    python -u "<skill_dir>/scripts/codex_worker.py" start `
      --cwd "<target_workspace>" `
-     --approve-for-me `
+     --sandbox read-only `
      --reasoning-effort xhigh `
      --prompt-file "<scratch>/turn1_prompt.txt" `
      --run-dir "<scratch>/codex_turn1"
    ```
-   - Use `--sandbox read-only` instead of `--approve-for-me` for strictly read-only audits.
+   - For authorized edits, use `--sandbox workspace-write` if supported.
    - Pass `--model <slug>` when overriding the default model.
    - `--skip-git-repo-check` is always enabled so non-git directories work cleanly.
-3. **Wait asynchronously**: End your turn after launching. Do **not** poll or `sleep`; Antigravity wakes you automatically when the background task finishes.
+3. **Wait asynchronously** using the host's completion notification if available. Otherwise wait for the process to finish and inspect its exit status.
    - If the `NotificationTimeoutSeconds` alert fires before completion, inspect `<run-dir>/events.jsonl` tail and mtime. If Codex is actively making progress, report a brief status update and keep waiting.
-4. **Record `thread_id` and continue multi-turn work** on the same thread whenever follow-ups arrive:
+4. **Record `thread_id` and continue multi-turn work** only when the same thread and its configured permissions are appropriate. Check `exec resume --help` first. Some CLI versions reject sandbox flags after `resume`. If required permissions cannot be enforced, start a new session with explicit permissions.
    ```powershell
    python -u "<skill_dir>/scripts/codex_worker.py" resume `
      --thread "<thread_id>" `
      --cwd "<target_workspace>" `
-     --approve-for-me `
      --reasoning-effort xhigh `
      --prompt-file "<scratch>/turn2_prompt.txt" `
      --run-dir "<scratch>/codex_turn2"
@@ -57,7 +59,7 @@ Autonomously select model and reasoning effort per task via CLI overrides (`--mo
 
 ## 4. Live Session Relay Workflow (`codex_queue_watch.py`)
 
-Use when steering a thread already open in Codex Desktop or CLI via its UUID `<thread_id>`:
+Use only for a user-designated local thread with its full UUID `<thread_id>` when reading and returning this session's output is authorized. Avoid concurrent turns. The watcher returns the first completion or abort it sees. Check the turn and response before attributing them to the queued message. If access to local transcripts is restricted, use managed mode instead.
 
 1. **Write the message** to `<scratch>/queue_msg.txt` (or pass `--message` directly for short one-liners).
 2. **Launch atomic arm-queue-watch in the background** (`WaitMsBeforeAsync: 500`, `NotificationTimeoutSeconds: 300`):
@@ -69,8 +71,8 @@ Use when steering a thread already open in Codex Desktop or CLI via its UUID `<t
    ```
    - The script resolves `~/.codex/sessions/**/rollout-*-<thread_id>.jsonl`, records the current byte offset, arms a native Win32 `ReadDirectoryChangesW` kernel watch (`OVERLAPPED` + `WaitForSingleObject`), executes `codex queue --thread <thread_id> --message ...`, and blocks in the kernel until `event_msg:task_complete` (or `turn_aborted`) is appended.
    - Add `--resume` if the target thread may be idle on a local daemon rather than open in the UI.
-   - Pure kernel blocking (`--probe-ms 0`) is the default; Codex flushes rollout metadata per write on NTFS so wakeups fire immediately without polling.
-3. **Wait asynchronously**: End your turn and let the background completion notification wake you with `last_agent_message` in stdout JSON.
+   - The default `--probe-ms 0` waits for file notifications. Local transcript formats can change between releases.
+3. **Wait for completion** and inspect the JSON status. Treat an abort or timeout as incomplete even if a message is present.
 
 ## 5. Review & Delivery Gate (Mandatory)
 
