@@ -1,14 +1,31 @@
+# Runtime state & logs
+.state/
+*.log
+*.tmp
+
+# Python
 __pycache__/
 *.py[cod]
-.venv/
+*.egg-info/
+.pytest_cache/
+
+# Local secrets & OS artifacts
 .env
 .env.*
+.DS_Store
+Thumbs.db
+
+# Local runs, transcripts and review inputs
 .codex/
-*.log
+.venv/
+runs/
 *.jsonl
-models_cache.json
+review_diff.patch
+review_inputs.*.json
+sharded_status*.json
+shard_plan.json
+active_events.json
 reply.md
 *prompt*.txt
 queue_msg.txt
-codex_turn*/
-runs/
+models_cache.json
